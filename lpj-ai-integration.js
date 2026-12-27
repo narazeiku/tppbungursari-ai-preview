@@ -42,12 +42,53 @@
     var hasil = document.createElement('pre');
     hasil.className = 'hidden whitespace-pre-wrap break-words text-xs bg-slate-50 p-3 rounded-lg mt-2';
     hasil.id = 'lpj-ai-hasil';
+    var editorLabel = document.createElement('label');
+    editorLabel.className = 'block text-sm font-semibold mt-4';
+    editorLabel.textContent = 'Draf narasi LPJ (dapat diedit)';
 
+    var editor = document.createElement('textarea');
+    editor.id = 'lpj-ai-draft';
+    editor.rows = 12;
+    editor.className = 'w-full border rounded-lg p-3 text-sm mt-2';
+    editor.placeholder = 'Draf narasi AI akan muncul di sini...';
+
+    var simpan = document.createElement('button');
+    simpan.type = 'button';
+    simpan.className = 'bg-emerald-700 text-white rounded-lg px-4 py-2 text-sm mt-2';
+    simpan.textContent = 'Simpan draf di perangkat ini';
+
+    var muat = document.createElement('button');
+    muat.type = 'button';
+    muat.className = 'bg-slate-600 text-white rounded-lg px-4 py-2 text-sm mt-2';
+    muat.textContent = 'Muat draf tersimpan';
+
+    var statusSimpan = document.createElement('p');
+    statusSimpan.className = 'text-xs mt-2';
     var catatan = document.createElement('p');
     catatan.className = 'text-xs text-amber-800 mt-2';
     catatan.textContent = 'Hasil AI hanya bahan pemeriksaan awal, bukan pengesahan LPJ. Periksa kembali seluruh angka dan temuan.';
 
-    panel.append(judul, info, label, tombol, status, hasil, catatan);
+    panel.append(judul, info, label, tombol, status, hasil,
+  editorLabel, editor, simpan, muat, statusSimpan, catatan);
+
+simpan.addEventListener('click', function () {
+  try {
+    localStorage.setItem('ebumdes_lpj_ai_draft_v1', editor.value);
+    statusSimpan.textContent = 'Draf berhasil disimpan di perangkat ini.';
+  } catch (e) {
+    statusSimpan.textContent = 'Gagal menyimpan: ' + e.message;
+  }
+});
+
+muat.addEventListener('click', function () {
+  var draf = localStorage.getItem('ebumdes_lpj_ai_draft_v1');
+  if (draf === null) {
+    statusSimpan.textContent = 'Belum ada draf tersimpan.';
+    return;
+  }
+  editor.value = draf;
+  statusSimpan.textContent = 'Draf berhasil dimuat.';
+});
     area.appendChild(panel);
 
     tombol.addEventListener('click', async function () {
@@ -126,7 +167,30 @@
 
         var data = respons.data.data || respons.data;
         status.textContent = 'Analisis selesai. Hasil tidak disimpan ke database.';
-        hasil.textContent = JSON.stringify(data, null, 2);
+hasil.textContent = JSON.stringify(data, null, 2);
+
+var bagian = [];
+
+if (Array.isArray(data.sections)) {
+  data.sections.forEach(function (item) {
+    bagian.push((item.title || 'Bagian laporan') + '\n' + (item.content || ''));
+  });
+}
+
+function tambahDaftar(judul, daftar) {
+  if (!Array.isArray(daftar) || !daftar.length) return;
+  bagian.push(judul + '\n' + daftar.map(function (item) {
+    return '- ' + (typeof item === 'string' ? item : JSON.stringify(item));
+  }).join('\n'));
+}
+
+tambahDaftar('Peringatan', data.warnings);
+tambahDaftar('Data yang perlu dilengkapi', data.missing_data);
+tambahDaftar('Rekomendasi', data.recommendations);
+tambahDaftar('Pertanyaan tindak lanjut', data.questions);
+
+editor.value = bagian.join('\n\n') || JSON.stringify(data, null, 2);
+statusSimpan.textContent = 'Draf siap diedit. Periksa sebelum digunakan.';
 
       } catch (err) {
         status.textContent = 'Analisis gagal: ' + (err.message || String(err));
