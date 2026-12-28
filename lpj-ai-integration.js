@@ -160,8 +160,11 @@ setujui.classList.add('hidden');
 
       if (hasilRole.error) throw hasilRole.error;
 
-      var role = hasilRole.data && hasilRole.data.role;
-      return ['direktur', 'bendahara', 'sekretaris'].indexOf(role) !== -1;
+      var role = String(
+  hasilRole.data && hasilRole.data.role || ''
+).trim().toLowerCase();
+
+return ['direktur', 'bendahara', 'sekretaris'].indexOf(role) !== -1;
     }
 (async function () {
   try {
