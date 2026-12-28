@@ -91,7 +91,8 @@
       'bg-amber-600 text-white rounded-lg px-3 py-2 text-sm mt-3',
       'Setujui draf');
     setujui.type = 'button';
-    setujui.disabled = true;
+setujui.disabled = true;
+setujui.classList.add('hidden');
 
     var statusSimpan = buat('p', 'text-xs mt-3');
     var catatan = buat('p',
@@ -280,7 +281,8 @@
           'Draf database berhasil dimuat. Status: ' + respons.data.status;
 
         var bolehSetuju = await cekJabatan(ctx);
-        setujui.disabled = !bolehSetuju;
+setujui.classList.toggle('hidden', !bolehSetuju);
+setujui.disabled = !bolehSetuju;
 
         if (!bolehSetuju) {
           statusSimpan.textContent +=
