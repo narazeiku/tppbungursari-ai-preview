@@ -3125,6 +3125,63 @@
                 sbSession = session;
             }
         });
+    }    // Identitas akun aktif pada topbar
+    async function updateAccountBadge(user) {
+        const right = document.querySelector('#topbar > div:last-child');
+        if (!right || !user) return;
+
+        let badge = document.getElementById('active-account-badge');
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.id = 'active-account-badge';
+            badge.className = 'text-xs font-semibold px-3 py-2 rounded-lg bg-slate-100 text-slate-700';
+            right.prepend(badge);
+        }
+
+        try {
+            const client = ensureSbClient();
+            if (!client) return;
+
+            const { data: admin } = await client.from('platform_admins')
+                .select('user_id').eq('user_id', user.id).maybeSingle();
+
+            if (admin) {
+                badge.textContent = 'ADMIN KABUPATEN';
+                badge.classList.remove('hidden');
+                return;
+            }
+
+            const { data: member } = await client.from('bumdes_members')
+                .select('nama_tampil, role')
+                .eq('user_id', user.id)
+                .eq('is_active', true)
+                .maybeSingle();
+
+            if (member) {
+                const role = String(member.role || '').replace(/_/g, ' ');
+                badge.textContent = (member.nama_tampil || user.email) + ' • ' +
+                    role.charAt(0).toUpperCase() + role.slice(1);
+                badge.classList.remove('hidden');
+            }
+        } catch (e) {
+            console.warn('Identitas akun tidak dapat dimuat:', e);
+        }
+    }
+
+    const identityClient = ensureSbClient();
+    if (identityClient) {
+        identityClient.auth.getSession().then(({ data }) => {
+            if (data.session) updateAccountBadge(data.session.user);
+        });
+
+        identityClient.auth.onAuthStateChange((event, session) => {
+            if (session && session.user) {
+                updateAccountBadge(session.user);
+            } else {
+                const badge = document.getElementById('active-account-badge');
+                if (badge) badge.classList.add('hidden');
+            }
+        });
     }
 })();
 </script>
