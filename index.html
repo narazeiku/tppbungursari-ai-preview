@@ -3196,6 +3196,355 @@ if (!client) {
             }
         });
     }
+from pathlib import Path
+
+code = r'''/*
+ * E-BUMDesa — Integrasi Regional TPP/PLD (READ ONLY)
+ *
+ * PEMASANGAN:
+ * 1. Buka index.html pada branch preview.
+ * 2. Cari penutup IIFE Supabase paling bawah:  })();
+ *    (tepat sebelum <script src="lpj-ai-integration.js">).
+ * 3. Tempel SELURUH isi file ini tepat SEBELUM baris })();
+ * 4. Simpan sebagai index.html. Jangan tempel ke index-v2.html.
+ *
+ * Menggunakan RPC yang sudah dibuat:
+ * - get_regional_profile()
+ * - get_regional_bumdes_members(target_bumdes_id text)
+ *
+ * Tidak melakukan perubahan database.
+ */
+(function installRegionalTppPld() {
+    'use strict';
+
+    // Cegah pemasangan ganda.
+    if (window.__regionalTppPldInstalled) return;
+    window.__regionalTppPldInstalled = true;
+
+    let regionalMode = false;
+    let regionalProfile = null;
+    let regionalWorkspaces = [];
+    let activeRegionalBumdesId = null;
+
+    const originalLoadMembershipsAndSync = loadMembershipsAndSync;
+
+    function esc(value) {
+        return String(value == null ? '-' : value).replace(/[&<>"']/g, function (c) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+        });
+    }
+
+    function showResult(targetId, rows, columns, error) {
+        const target = document.getElementById(targetId);
+        if (!target) return;
+
+        if (error) {
+            target.innerHTML = '<p class="text-sm text-rose-700">Gagal memuat: ' + esc(error.message || error) + '</p>';
+            return;
+        }
+        if (!Array.isArray(rows) || rows.length === 0) {
+            target.innerHTML = '<p class="text-sm text-slate-500">Belum ada data.</p>';
+            return;
+        }
+
+        const headings = columns.map(function (c) {
+            return '<th class="p-2 text-left whitespace-nowrap">' + esc(c.label) + '</th>';
+        }).join('');
+
+        const body = rows.map(function (row) {
+            return '<tr class="border-t border-slate-100">' + columns.map(function (c) {
+                let value = row[c.key];
+                if (value && typeof value === 'object') value = JSON.stringify(value);
+                return '<td class="p-2 align-top break-words">' + esc(value) + '</td>';
+            }).join('') + '</tr>';
+        }).join('');
+
+        target.innerHTML = '<div class="overflow-x-auto"><table class="min-w-full text-xs"><thead class="bg-slate-50"><tr>' +
+            headings + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+    }
+
+    function ensureRegionalView() {
+        let view = document.getElementById('view-regional');
+        if (view) return view;
+
+        const main = document.querySelector('#app-shell main') ||
+            document.querySelector('#main-content main') ||
+            document.querySelector('#app-shell');
+
+        if (!main) throw new Error('Area utama aplikasi tidak ditemukan.');
+
+        view = document.createElement('section');
+        view.id = 'view-regional';
+        view.className = 'view-section space-y-5';
+        view.innerHTML = `
+            <div class="rounded-2xl bg-slate-900 p-5 text-white">
+                <p class="text-xs font-bold text-slate-300">AKSES REGIONAL • BACA SAJA</p>
+                <h2 class="mt-1 text-xl font-extrabold">Monitoring BUMDesa Kecamatan</h2>
+                <p id="regional-profile" class="mt-2 text-sm text-slate-300"></p>
+            </div>
+            <div class="rounded-2xl border bg-white p-5">
+                <h3 class="mb-3 font-bold">Pilih BUMDesa</h3>
+                <select id="regional-workspace" class="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm"></select>
+                <p id="regional-status" class="mt-2 text-xs text-slate-500" aria-live="polite"></p>
+            </div>
+            <div class="rounded-2xl border bg-white p-5">
+                <h3 class="mb-3 font-bold">Anggota Aktif BUMDesa</h3>
+                <p class="mb-3 text-xs text-slate-500">Semua jabatan termasuk Pengawas. UUID dan user_id tidak ditampilkan.</p>
+                <div id="regional-members"></div>
+            </div>
+            <div class="rounded-2xl border bg-white p-5">
+                <h3 class="mb-3 font-bold">Draf LPJ AI — Semua Status</h3>
+                <div id="regional-lpj"></div>
+            </div>
+            <div class="rounded-2xl border bg-white p-5">
+                <h3 class="mb-3 font-bold">Riwayat Audit</h3>
+                <div id="regional-audit"></div>
+            </div>`;
+
+        main.prepend(view);
+        document.getElementById('regional-workspace').addEventListener('change', function (event) {
+            loadRegionalWorkspace(event.target.value);
+        });
+        return view;
+    }
+
+    function activateReadOnly(profile) {
+        regionalMode = true;
+        regionalProfile = profile;
+        document.body.classList.add('regional-tpp-pld');
+
+        if (!document.getElementById('regional-tpp-pld-style')) {
+            const style = document.createElement('style');
+            style.id = 'regional-tpp-pld-style';
+            style.textContent = `
+                body.regional-tpp-pld #sidebar,
+                body.regional-tpp-pld #sidebar-backdrop { display:none !important; }
+                body.regional-tpp-pld #app-shell .view-section:not(#view-regional) { display:none !important; }
+                body.regional-tpp-pld #app-shell form,
+                body.regional-tpp-pld #app-shell input,
+                body.regional-tpp-pld #app-shell textarea,
+                body.regional-tpp-pld #app-shell button:not(#btn-sb-logout) { display:none !important; }
+                body.regional-tpp-pld #view-regional { display:block !important; }
+                body.regional-tpp-pld #view-regional button,
+                body.regional-tpp-pld #view-regional select { display:block !important; }
+                body.regional-tpp-pld #view-regional select { pointer-events:auto !important; }
+            `;
+            document.head.appendChild(style);
+        }
+
+        // Pengaman tambahan: cegah submit dan klik aksi aplikasi saat regional login.
+        if (!window.__regionalReadOnlyEventsInstalled) {
+            window.__regionalReadOnlyEventsInstalled = true;
+
+            document.addEventListener('submit', function (event) {
+                if (!regionalMode) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }, true);
+
+            document.addEventListener('click', function (event) {
+                if (!regionalMode) return;
+                const control = event.target && event.target.closest
+                    ? event.target.closest('button, a[onclick], [role="button"]')
+                    : null;
+                if (!control) return;
+                if (control.id === 'btn-sb-logout' || control.closest('#view-regional')) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }, true);
+        }
+
+        const badge = document.getElementById('active-account-badge');
+        if (badge) {
+            const roleName = String(profile.role).toLowerCase() === 'tpp'
+                ? 'Pendamping Desa (TPP)' : 'Pendamping Lokal Desa (PLD)';
+            badge.textContent = (profile.nama_tampil || roleName) + ' • ' + roleName;
+            badge.classList.remove('hidden');
+        }
+    }
+
+    async function loadRegionalWorkspace(bumdesId) {
+        const client = ensureSbClient();
+        const workspace = regionalWorkspaces.find(function (item) {
+            return String(item.bumdes_id) === String(bumdesId);
+        });
+        if (!client || !workspace) return;
+
+        activeRegionalBumdesId = String(workspace.bumdes_id);
+        const status = document.getElementById('regional-status');
+        if (status) status.textContent = 'Memuat data ' + workspace.nama_bumdes + '...';
+
+        const requests = await Promise.all([
+            client.from('bumdes_state').select('payload,updated_at')
+                .eq('bumdes_id', activeRegionalBumdesId).maybeSingle(),
+            client.rpc('get_regional_bumdes_members', {
+                target_bumdes_id: activeRegionalBumdesId
+            }),
+            client.from('lpj_ai_drafts')
+                .select('tahun_buku,status,created_at,isi_draf')
+                .eq('bumdes_id', activeRegionalBumdesId)
+                .order('created_at', { ascending: false }),
+            client.from('audit_logs').select('*')
+                .eq('bumdes_id', activeRegionalBumdesId)
+                .limit(100)
+        ]);
+
+        const stateResult = requests[0];
+        const memberResult = requests[1];
+        const lpjResult = requests[2];
+        const auditResult = requests[3];
+
+        if (stateResult.error) console.error('Regional bumdes_state:', stateResult.error);
+        if (memberResult.error) console.error('Regional members:', memberResult.error);
+        if (lpjResult.error) console.error('Regional LPJ:', lpjResult.error);
+        if (auditResult.error) console.error('Regional audit:', auditResult.error);
+
+        if (stateResult.data && stateResult.data.payload) {
+            appState = normalizeWorkspacePayload(stateResult.data.payload, activeRegionalBumdesId);
+            appState.bumdes_id = activeRegionalBumdesId;
+            appState.identitas = Object.assign({}, appState.identitas || {}, {
+                bumdes_id: activeRegionalBumdesId,
+                nama_bumdes: workspace.nama_bumdes,
+                bumdes: workspace.nama_bumdes,
+                desa: workspace.desa,
+                kecamatan: workspace.kecamatan,
+                kabupaten: workspace.kabupaten || 'Purwakarta',
+                tahun: String(workspace.tahun_buku || appState.tahun_buku || '2025')
+            });
+            appState.tahun_buku = appState.identitas.tahun;
+            if (typeof refreshAll === 'function') refreshAll();
+        }
+
+        if (status) {
+            status.textContent = workspace.nama_bumdes + ' • Desa ' + workspace.desa +
+                ' • Kecamatan ' + workspace.kecamatan +
+                (requests.some(function (r) { return !!r.error; }) ? ' • Ada data yang gagal dimuat; periksa koneksi atau izin baca.' : '');
+        }
+
+        showResult('regional-members', memberResult.data || [], [
+            { key: 'nama_tampil', label: 'Nama' },
+            { key: 'role', label: 'Jabatan' },
+            { key: 'nama_bumdes', label: 'BUMDesa' },
+            { key: 'desa', label: 'Desa' },
+            { key: 'kecamatan', label: 'Kecamatan' }
+        ], memberResult.error);
+
+        showResult('regional-lpj', lpjResult.data || [], [
+            { key: 'tahun_buku', label: 'Tahun Buku' },
+            { key: 'status', label: 'Status' },
+            { key: 'created_at', label: 'Dibuat' },
+            { key: 'isi_draf', label: 'Isi Draf' }
+        ], lpjResult.error);
+
+        const auditRows = auditResult.data || [];
+        const auditKeys = auditRows.length
+            ? Object.keys(auditRows[0]).filter(function (key) {
+                return !/(^id$|_id$|uuid|user_id)/i.test(key);
+            }).slice(0, 8)
+            : [];
+        showResult('regional-audit', auditRows, auditKeys.map(function (key) {
+            return { key: key, label: key.replace(/_/g, ' ') };
+        }), auditResult.error);
+    }
+
+    async function openRegionalPortal(profile) {
+        const client = ensureSbClient();
+        activateReadOnly(profile);
+
+        const result = await client.from('bumdes_workspaces')
+            .select('bumdes_id,nama_bumdes,desa,kecamatan,kabupaten,tahun_buku,is_active')
+            .eq('kecamatan', profile.kecamatan)
+            .eq('kabupaten', 'Purwakarta')
+            .eq('is_active', true)
+            .order('desa');
+
+        if (result.error || !Array.isArray(result.data) || result.data.length === 0) {
+            regionalMode = false;
+            await client.auth.signOut();
+            lockAppForLogin(result.error
+                ? 'Gagal memuat daftar BUMDesa regional: ' + result.error.message
+                : 'Belum ada BUMDesa aktif pada kecamatan penugasan.');
+            return;
+        }
+
+        regionalWorkspaces = result.data;
+        ensureRegionalView();
+
+        const roleName = String(profile.role).toLowerCase() === 'tpp'
+            ? 'Pendamping Desa (TPP)' : 'Pendamping Lokal Desa (PLD)';
+        const profileLabel = document.getElementById('regional-profile');
+        if (profileLabel) {
+            profileLabel.textContent = (profile.nama_tampil || roleName) + ' • ' +
+                roleName + ' • Kecamatan ' + profile.kecamatan;
+        }
+
+        const select = document.getElementById('regional-workspace');
+        select.innerHTML = regionalWorkspaces.map(function (w) {
+            return '<option value="' + esc(w.bumdes_id) + '">' +
+                esc(w.desa + ' — ' + w.nama_bumdes) + '</option>';
+        }).join('');
+
+        unlockApp();
+        document.querySelectorAll('.view-section').forEach(function (section) {
+            section.classList.add('hidden');
+        });
+        document.getElementById('view-regional').classList.remove('hidden');
+        const title = document.getElementById('page-title');
+        if (title) title.textContent = 'Monitoring Kecamatan';
+
+        await loadRegionalWorkspace(regionalWorkspaces[0].bumdes_id);
+    }
+
+    // Cegah saveState lokal maupun sinkronisasi remote untuk akun regional.
+    const previousSaveState = window.saveState;
+    if (typeof previousSaveState === 'function') {
+        window.saveState = function () {
+            if (regionalMode) return;
+            return previousSaveState.apply(this, arguments);
+        };
+    }
+
+    // Bungkus login yang sudah ada: akun admin dan anggota biasa tetap memakai alur lama.
+    loadMembershipsAndSync = async function (user) {
+        const client = ensureSbClient();
+        if (!client) return originalLoadMembershipsAndSync(user);
+
+        const profileResult = await client.rpc('get_regional_profile');
+        const profileRows = profileResult.data;
+        const profile = Array.isArray(profileRows) ? profileRows[0] : profileRows;
+
+        if (!profileResult.error && profile &&
+            ['tpp', 'pld'].includes(String(profile.role || '').toLowerCase())) {
+            await openRegionalPortal(profile);
+            return;
+        }
+
+        regionalMode = false;
+        regionalProfile = null;
+        regionalWorkspaces = [];
+        activeRegionalBumdesId = null;
+        document.body.classList.remove('regional-tpp-pld');
+        return originalLoadMembershipsAndSync(user);
+    };
+
+    // Bersihkan mode regional pada logout.
+    const previousLogout = window.logoutSupabase;
+    if (typeof previousLogout === 'function') {
+        window.logoutSupabase = async function () {
+            regionalMode = false;
+            regionalProfile = null;
+            regionalWorkspaces = [];
+            activeRegionalBumdesId = null;
+            document.body.classList.remove('regional-tpp-pld');
+            return previousLogout.apply(this, arguments);
+        };
+    }
+})();
+'''
+path = Path("/mnt/data/regional-tpp-pld-integration.js")
+path.write_text(code, encoding="utf-8")
+print(f"File siap: {path.name} ({len(code.splitlines())} baris)")
+
 })();
 </script>
 <script src="lpj-ai-integration.js"></script>
