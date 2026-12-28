@@ -297,7 +297,7 @@ if (statusDraft !== 'draft') {
 } else if (!bolehSetuju) {
   statusSimpan.textContent +=
     ' Jabatan Anda hanya memiliki hak untuk membaca draf.';
-      } catch (e) {
+      }} catch (e) {
         statusSimpan.textContent = 'Gagal memuat: ' + e.message;
       } finally {
         muatDB.disabled = false;
