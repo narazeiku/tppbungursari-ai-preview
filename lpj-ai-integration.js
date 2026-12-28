@@ -269,9 +269,11 @@ setujui.classList.add('hidden');
         if (respons.error) throw respons.error;
 
         if (!respons.data) {
-          currentDraftId = null;
-          statusSimpan.textContent = 'Belum ada draf aktif di database.';
-          return;
+  currentDraftId = null;
+  setujui.classList.add('hidden');
+  setujui.disabled = true;
+  statusSimpan.textContent = 'Belum ada draf aktif di database.';
+  return;
         }
 
         currentDraftId = respons.data.id;
