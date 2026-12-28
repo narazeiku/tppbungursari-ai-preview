@@ -257,14 +257,22 @@ setujui.classList.add('hidden');
 
       try {
         var ctx = await getContext();
-        var respons = await ctx.client
-          .from('lpj_ai_drafts')
-          .select('id,tahun_buku,isi_draf,status,created_at')
-          .eq('bumdes_id', ctx.bumdesId)
-      
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
+var bolehEditDraft = await cekJabatan(ctx);
+
+var query = ctx.client
+  .from('lpj_ai_drafts')
+  .select('id,tahun_buku,isi_draf,status,created_at')
+  .eq('bumdes_id', ctx.bumdesId);
+
+query = query.eq(
+  'status',
+  bolehEditDraft ? 'draft' : 'approved'
+);
+
+var respons = await query
+  .order('created_at', { ascending: false })
+  .limit(1)
+  .maybeSingle();
 
         if (respons.error) throw respons.error;
 
