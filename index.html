@@ -3014,11 +3014,23 @@
     window.handleSupabaseLogin = async function(e) {
         e.preventDefault();
         setAuthError('');
-        const client = ensureSbClient();
-        if (!client) {
-            setAuthError('Konfigurasi koneksi Supabase belum tersedia. Silakan hubungi administrator aplikasi.');
-            return;
-        }
+        const { url, key } = getSbConfig();
+
+if (!window.supabase) {
+    setAuthError('Pustaka Supabase belum berhasil dimuat. Periksa koneksi CDN.');
+    return;
+}
+
+if (!url || !key) {
+    setAuthError('URL atau kunci publik Supabase kosong. Periksa konfigurasi aplikasi.');
+    return;
+}
+
+const client = ensureSbClient();
+if (!client) {
+    setAuthError('Klien Supabase gagal dibuat. Periksa konfigurasi koneksi.');
+    return;
+}
         const email = document.getElementById('sb-email').value.trim();
         const password = document.getElementById('sb-password').value;
         const btn = document.getElementById('sb-login-btn');
