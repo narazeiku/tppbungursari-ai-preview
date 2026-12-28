@@ -433,6 +433,7 @@ setujui.disabled = !bolehSetuju;
           JSON.stringify(data, null, 2);
         tahunInput.value = String(tahun);
         currentDraftId = null;
+        setujui.classList.add('hidden');
         editor.readOnly = false;
         setujui.disabled = true;
 
