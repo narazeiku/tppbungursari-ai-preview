@@ -297,11 +297,6 @@ if (statusDraft !== 'draft') {
 } else if (!bolehSetuju) {
   statusSimpan.textContent +=
     ' Jabatan Anda hanya memiliki hak untuk membaca draf.';
-} {
-          statusSimpan.textContent +=
-            ' Jabatan Anda tidak memiliki hak persetujuan.';
-        }
-
       } catch (e) {
         statusSimpan.textContent = 'Gagal memuat: ' + e.message;
       } finally {
