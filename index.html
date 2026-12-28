@@ -3125,6 +3125,61 @@
                 sbSession = session;
             }
         });
+    }    // Identitas akun aktif pada topbar
+    async function updateAccountBadge(session) {
+        const right = document.querySelector('#topbar > div:last-child');
+        if (!right) return;
+
+        let badge = document.getElementById('active-account-badge');
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.id = 'active-account-badge';
+            badge.className = 'text-xs font-semibold px-3 py-2 rounded-lg bg-slate-100 text-slate-700';
+            right.prepend(badge);
+        }
+
+        if (!session || !session.user) {
+            badge.classList.add('hidden');
+            return;
+        }
+
+        const client = ensureSbClient();
+        if (!client) return;
+
+        try {
+            const uid = session.user.id;
+            const { data: admin } = await client.from('platform_admins')
+                .select('user_id').eq('user_id', uid).maybeSingle();
+
+            if (admin) {
+                badge.textContent = 'ADMIN KABUPATEN';
+                badge.classList.remove('hidden');
+                return;
+            }
+
+            const { data: member } = await client.from('bumdes_members')
+                .select('nama_tampil, role')
+                .eq('user_id', uid).eq('is_active', true).maybeSingle();
+
+            if (member) {
+                const role = String(member.role || '').replace(/_/g, ' ');
+                badge.textContent = (member.nama_tampil || session.user.email) + ' • ' +
+                    role.charAt(0).toUpperCase() + role.slice(1);
+                badge.classList.remove('hidden');
+            }
+        } catch (e) {
+            console.warn('Identitas akun tidak dapat dimuat:', e);
+        }
+    }
+
+    const accountClient = ensureSbClient();
+    if (accountClient) {
+        accountClient.auth.getSession().then(({ data }) => {
+            updateAccountBadge(data.session);
+        });
+        accountClient.auth.onAuthStateChange((_event, session) => {
+            updateAccountBadge(session);
+        });
     }
 })();
 </script>
