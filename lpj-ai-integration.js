@@ -261,7 +261,7 @@ setujui.classList.add('hidden');
           .from('lpj_ai_drafts')
           .select('id,tahun_buku,isi_draf,status,created_at')
           .eq('bumdes_id', ctx.bumdesId)
-          .eq('status', 'draft')
+      
           .order('created_at', { ascending: false })
           .limit(1)
           .maybeSingle();
@@ -283,10 +283,21 @@ setujui.classList.add('hidden');
           'Draf database berhasil dimuat. Status: ' + respons.data.status;
 
         var bolehSetuju = await cekJabatan(ctx);
-setujui.classList.toggle('hidden', !bolehSetuju);
-setujui.disabled = !bolehSetuju;
+var statusDraft = respons.data.status;
+var bisaEdit = statusDraft === 'draft' && bolehSetuju;
 
-        if (!bolehSetuju) {
+editor.readOnly = !bisaEdit;
+simpanDB.classList.toggle('hidden', !bisaEdit);
+setujui.classList.toggle('hidden', !bisaEdit);
+setujui.disabled = !bisaEdit;
+
+if (statusDraft !== 'draft') {
+  statusSimpan.textContent +=
+    ' Draf sudah disetujui atau ditolak sehingga tidak dapat diedit.';
+} else if (!bolehSetuju) {
+  statusSimpan.textContent +=
+    ' Jabatan Anda hanya memiliki hak untuk membaca draf.';
+} {
           statusSimpan.textContent +=
             ' Jabatan Anda tidak memiliki hak persetujuan.';
         }
