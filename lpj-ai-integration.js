@@ -80,7 +80,7 @@
     var simpanDB = buat('button',
       'bg-emerald-700 text-white rounded-lg px-3 py-2 text-sm mt-3 mr-2',
       'Simpan ke database');
-    simpanDB.type = 'button';
+    simpanDB.classList.add('hidden');
 
     var muatDB = buat('button',
       'bg-indigo-700 text-white rounded-lg px-3 py-2 text-sm mt-3',
@@ -162,7 +162,15 @@
       var role = hasilRole.data && hasilRole.data.role;
       return ['direktur', 'bendahara', 'sekretaris'].indexOf(role) !== -1;
     }
-
+(async function () {
+  try {
+    var ctx = await getContext();
+    var bolehSimpan = await cekJabatan(ctx);
+    simpanDB.classList.toggle('hidden', !bolehSimpan);
+  } catch (e) {
+    simpanDB.classList.add('hidden');
+  }
+})();
     simpanLokal.addEventListener('click', function () {
       try {
         localStorage.setItem('ebumdes_lpj_ai_draft_v1', editor.value);
